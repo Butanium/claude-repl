@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "claude-repl": {
+      "command": "uv",
+      "args": ["run", "claude-repl", "mcp"],
+      "cwd": "/mnt/nw/home/c.dumas/projects/research-libs/claude-repl"
+    }
+  }
+}
