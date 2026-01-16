@@ -1,0 +1,13 @@
+#!/bin/bash
+# Pre-commit hook: sync SKILL.md to local claude skills directory
+
+SKILL_SRC="skill/SKILL.md"
+SKILL_DEST="$HOME/.claude/skills/repl/SKILL.md"
+
+# Check if skill/SKILL.md is staged for commit
+if git diff --cached --name-only | grep -q "^$SKILL_SRC$"; then
+    echo "Syncing skill/SKILL.md to $SKILL_DEST"
+    mkdir -p "$(dirname "$SKILL_DEST")"
+    cp "$SKILL_SRC" "$SKILL_DEST"
+    echo "Skill synced successfully"
+fi

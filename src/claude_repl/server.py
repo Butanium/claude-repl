@@ -15,12 +15,25 @@ from dataclasses import dataclass, field
 
 
 @dataclass
+class ExecutionRecord:
+    """Record of a single code execution."""
+
+    code: str
+    stdout: str
+    stderr: str
+    result: Optional[str]
+    error: Optional[str]
+    execution_count: int
+
+
+@dataclass
 class ReplSession:
     """A REPL session with its own namespace."""
 
     session_id: str
     namespace: dict = field(default_factory=dict)
     execution_count: int = 0
+    history: list[ExecutionRecord] = field(default_factory=list)
 
     def __post_init__(self):
         # Initialize with builtins
@@ -94,7 +107,7 @@ class ReplServer:
             "preload_error": preload_error,
         }
 
-    def _execute_in_session(self, session: ReplSession, code: str) -> dict:
+    def _execute_in_session(self, session: ReplSession, code: str, record_history: bool = True) -> dict:
         """Execute code in a session and return results."""
         session.execution_count += 1
 
@@ -121,13 +134,24 @@ class ReplServer:
 
         stdout_output = stdout_capture.getvalue()
         stderr_output = stderr_capture.getvalue()
+        result_repr = repr(result) if result is not None else None
+
+        if record_history:
+            session.history.append(ExecutionRecord(
+                code=code,
+                stdout=stdout_output,
+                stderr=stderr_output,
+                result=result_repr,
+                error=error,
+                execution_count=session.execution_count,
+            ))
 
         return {
             "session_id": session.session_id,
             "execution_count": session.execution_count,
             "output": stdout_output,
             "stderr": stderr_output,
-            "result": repr(result) if result is not None else None,
+            "result": result_repr,
             "error": error,
         }
 
@@ -160,6 +184,99 @@ class ReplServer:
             ]
         }
 
+    def export_notebook(self, session_id: str, path: str) -> dict:
+        """
+        Export session history as a Jupyter notebook.
+
+        Args:
+            session_id: The session to export
+            path: Output path for the .ipynb file
+
+        Returns:
+            Dict with status and path, or error
+        """
+        if session_id not in self.sessions:
+            return {"error": f"Session {session_id} not found"}
+
+        session = self.sessions[session_id]
+
+        if not session.history:
+            return {"error": "Session has no execution history to export"}
+
+        cells = []
+        for record in session.history:
+            outputs = []
+
+            # Add stdout if present
+            if record.stdout:
+                outputs.append({
+                    "output_type": "stream",
+                    "name": "stdout",
+                    "text": record.stdout.splitlines(keepends=True),
+                })
+
+            # Add stderr if present
+            if record.stderr:
+                outputs.append({
+                    "output_type": "stream",
+                    "name": "stderr",
+                    "text": record.stderr.splitlines(keepends=True),
+                })
+
+            # Add result if present (as execute_result)
+            if record.result is not None:
+                outputs.append({
+                    "output_type": "execute_result",
+                    "execution_count": record.execution_count,
+                    "data": {"text/plain": record.result},
+                    "metadata": {},
+                })
+
+            # Add error if present
+            if record.error:
+                outputs.append({
+                    "output_type": "error",
+                    "ename": "Error",
+                    "evalue": "",
+                    "traceback": record.error.splitlines(),
+                })
+
+            cells.append({
+                "cell_type": "code",
+                "execution_count": record.execution_count,
+                "metadata": {},
+                "source": record.code.splitlines(keepends=True),
+                "outputs": outputs,
+            })
+
+        notebook = {
+            "nbformat": 4,
+            "nbformat_minor": 5,
+            "metadata": {
+                "kernelspec": {
+                    "display_name": "Python 3",
+                    "language": "python",
+                    "name": "python3",
+                },
+                "language_info": {
+                    "name": "python",
+                    "version": sys.version.split()[0],
+                },
+            },
+            "cells": cells,
+        }
+
+        output_path = Path(path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(notebook, indent=2))
+
+        return {
+            "status": "exported",
+            "path": str(output_path),
+            "cell_count": len(cells),
+            "session_id": session_id,
+        }
+
     def handle_request(self, request: dict) -> dict:
         """Handle a JSON request and return a JSON response."""
         action = request.get("action")
@@ -180,6 +297,11 @@ class ReplServer:
             return self.shutdown_session(session_id=request.get("session_id"))
         elif action == "list":
             return self.list_sessions()
+        elif action == "export_notebook":
+            return self.export_notebook(
+                session_id=request.get("session_id"),
+                path=request.get("path", ""),
+            )
         elif action == "ping":
             return {"status": "pong"}
         else:

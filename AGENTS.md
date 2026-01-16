@@ -54,6 +54,7 @@ All communication uses JSON over Unix socket at `/run/user/$UID/claude-repl.sock
 | `ping` | - | Health check, returns `{"status": "pong"}` |
 | `create_session` | `session_id`, `python_path`, `preload_code` | Create new session |
 | `execute` | `session_id`, `code` | Execute code in session |
+| `export_notebook` | `session_id`, `path` | Export session history as Jupyter notebook |
 | `shutdown` | `session_id` | Shutdown a session |
 | `list` | - | List all sessions |
 
@@ -88,3 +89,23 @@ All communication uses JSON over Unix socket at `/run/user/$UID/claude-repl.sock
 4. **Single-threaded**: The server handles one request at a time. Long-running code blocks other requests.
 
 5. **Start server from correct venv**: The server inherits the Python environment it was started with. Start it from the project's venv to access project packages.
+
+6. **Export to notebook**: Convert your session to a Jupyter notebook for sharing/reproducibility:
+   ```bash
+   echo '{"action":"export_notebook","session_id":"main","path":"./experiment.ipynb"}' | nc -U /run/user/$(id -u)/claude-repl.sock
+   ```
+
+## Claude Code Skill
+
+A Claude Code skill is available in `skill/SKILL.md`. To install:
+
+```bash
+# Install the skill
+mkdir -p ~/.claude/skills/repl
+cp skill/SKILL.md ~/.claude/skills/repl/SKILL.md
+
+# Install git hooks to auto-sync skill on commit
+./hooks/install.sh
+```
+
+The pre-commit hook automatically syncs any changes to `skill/SKILL.md` to your local Claude skills directory.
